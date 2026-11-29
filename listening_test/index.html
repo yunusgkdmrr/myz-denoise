@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dinleme Testi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, clinical lab sheet; short Turkish instructions, nothing decorative.
+   IDEA: a mixing console - each version of the sentence is a channel strip with a fader.
+   PICTURE: the row of channel strips (play key + vertical fader + value) is the page.
+   COLOUR and TYPE: stone ground, black ink, one red "on air" accent; Archivo throughout.
+   LAYOUT: modest header, reference key, strips in a wrapping row, one action bar. */
+:root{color-scheme:light dark;--bg:light-dark(#efede8,#161615);--panel:light-dark(#ffffff,#222220);--ink:light-dark(#151515,#ecebe7);--mute:light-dark(#5d5b56,#a3a19b);--line:light-dark(#d4d1ca,#3a3936);--acc:#e5322d;--acc2:light-dark(#151515,#ecebe7)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;font-weight:800;text-wrap:balance}
+h2{font-size:22px;margin:0 0 6px}
+p{max-width:66ch;margin:0 0 12px}
+.mute{color:var(--mute)}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+.prog{display:flex;gap:6px;align-items:center}
+.prog i{width:22px;height:6px;border-radius:3px;background:var(--line)}
+.prog i.done{background:var(--acc2)}.prog i.now{background:var(--acc)}
+button{font:600 16px Archivo,sans-serif;border:1.5px solid var(--ink);background:var(--panel);color:var(--ink);border-radius:10px;min-height:44px;padding:0 18px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.primary{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.35;cursor:not-allowed}
+.ref{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:10px 0 18px}
+.desk{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 14px 12px}
+.strip{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 4px;border-radius:12px}
+.strip.playing{background:light-dark(#f4f2ee,#2b2a27)}
+.key{width:64px;height:64px;border-radius:14px;font-size:24px;font-weight:800;position:relative;padding:0}
+.key.on{border-color:var(--acc);color:var(--acc)}
+.key .dot{position:absolute;top:7px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--line)}
+.key.heard .dot{background:var(--ink)}.key.on .dot{background:var(--acc)}
+.fader{display:flex;gap:6px;align-items:stretch;height:250px}
+.scale{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;color:var(--mute);text-align:right;padding:4px 0}
+input[type=range]{writing-mode:vertical-lr;direction:rtl;width:44px;height:100%;accent-color:var(--acc);margin:0}
+.val{font:800 22px Archivo,sans-serif;font-variant-numeric:tabular-nums;min-height:30px}
+.val.unset{color:var(--mute);font-weight:400;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,32px);max-width:760px}
+.check{display:flex;gap:10px;align-items:flex-start;margin:14px 0}
+.check input{width:22px;height:22px;margin-top:2px}
+select,textarea{font:16px Archivo,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;max-width:420px}
+textarea{max-width:100%;height:110px;font-size:13px}
+ol{padding-left:22px;max-width:66ch}li{margin:4px 0}
+.note{font-size:14px;color:var(--mute)}
+[hidden]{display:none!important}
+@media(max-width:600px){.fader{height:200px}.key{width:56px;height:56px}}
+@media(prefers-reduced-motion:no-preference){.strip{transition:background .15s}}
+</style>
+</head>
+<body>
+<main class="band">
+  <section id="intro" class="card">
+    <h1>Dinleme testi</h1>
+    <p>Gürültü bastırma yöntemlerini karşılaştırıyoruz (İTÜ MYZ307E dönem projesi). Her ekranda aynı İngilizce cümlenin birkaç versiyonunu dinleyip her birine <b>genel ses kalitesi</b> puanı vereceksin. Yaklaşık <b>10 dakika</b> sürer.</p>
+    <ol>
+      <li>Önce <b>Referans</b>'ı dinle: bu, gürültüsüz orijinal kayıt.</li>
+      <li>Harfli versiyonların her birini dinle ve sürgüyle 0–100 arası puan ver. Referansla aynı ses → 100.</li>
+      <li>Versiyonlar arasında istediğin kadar gidip gelebilirsin. Sıra her ekranda karışık.</li>
+    </ol>
+    <p class="note">Hiçbir kişisel bilgi toplanmaz; yalnızca puanların ve kulaklık türü kaydedilir.</p>
+    <label class="check"><input type="checkbox" id="hp"> <span><b>Kulaklık takıyorum</b> ve sessiz bir ortamdayım.</span></label>
+    <label for="hptype" class="note">Kulaklık türü</label>
+    <select id="hptype"><option value="">Seç…</option><option value="over">Kulak üstü / kulaklık (kafa bantlı)</option><option value="in">Kulak içi (AirPods vb.)</option><option value="other">Diğer</option></select>
+    <div class="bar"><span class="note" id="loadnote">Sesler yükleniyor…</span><button class="primary" id="start" disabled>Teste başla</button></div>
+  </section>
+
+  <section id="test" hidden>
+    <div class="top">
+      <div><h2 id="stitle">Cümle 1</h2><span class="mute" id="shint">Her versiyonu dinle, sonra puanla.</span></div>
+      <div class="prog" id="prog" aria-label="ilerleme"></div>
+    </div>
+    <div class="ref"><button id="refbtn">▶ Referans (temiz)</button><span class="note">Boşluk tuşu: çalanı durdurur · 1–9: versiyonu çalar</span></div>
+    <div class="desk" id="desk"></div>
+    <div class="bar"><span class="note" id="need"></span><button class="primary" id="next" disabled>Sonraki →</button></div>
+  </section>
+
+  <section id="done" class="card" hidden>
+    <h1>Teşekkürler!</h1>
+    <p id="saved"></p>
+    <div id="codebox" hidden>
+      <p>Puanların otomatik kaydedilemedi. Lütfen aşağıdaki kodu kopyalayıp testi gönderen kişiye ilet:</p>
+      <textarea id="code" readonly></textarea>
+      <div class="bar"><span class="note" id="copied"></span><button id="copy">Kodu kopyala</button></div>
+    </div>
+  </section>
+
+  <section id="owner" class="note" hidden style="margin-top:24px"></section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const LETTERS = 'ABCDEFGHIJ';
+const st = { m: null, i: 0, ratings: {}, heard: {}, moved: {}, urls: {}, pid: null, t0: Date.now() };
+const audio = new Audio();
+let playing = null;
+
+function save() { try { localStorage.setItem('lt-progress', JSON.stringify({ v: st.m.version, i: st.i, ratings: st.ratings, pid: st.pid })); } catch (e) {} }
+function restore() {
+  try {
+    const p = JSON.parse(localStorage.getItem('lt-progress') || 'null');
+    if (p && p.v === st.m.version) { st.i = p.i; st.ratings = p.ratings || {}; st.pid = p.pid; }
+  } catch (e) {}
+  st.pid = st.pid || Math.random().toString(36).slice(2, 10);
+}
+
+async function blobUrl(id) {
+  if (!st.urls[id]) {
+    const r = await fetch('clips/' + id + '.mp3');
+    st.urls[id] = URL.createObjectURL(await r.blob());
+  }
+  return st.urls[id];
+}
+
+function stop() {
+  audio.pause();
+  playing = null;
+  document.querySelectorAll('.key.on').forEach(k => k.classList.remove('on'));
+  document.querySelectorAll('.strip.playing').forEach(k => k.classList.remove('playing'));
+  $('refbtn').textContent = '▶ Referans (temiz)';
+}
+
+async function play(id, el) {
+  if (playing === id) { stop(); return; }
+  stop();
+  playing = id;
+  audio.src = await blobUrl(id);
+  audio.currentTime = 0;
+  try { await audio.play(); } catch (e) { playing = null; return; }
+  if (el) { el.classList.add('on', 'heard'); el.closest('.strip').classList.add('playing'); }
+  else $('refbtn').textContent = '■ Referans (temiz)';
+  if (el) { st.heard[id] = true; el.closest('.strip').querySelector('input').disabled = false; }
+  check();
+}
+audio.addEventListener('ended', stop);
+
+function check() {
+  const sc = st.m.scenes[st.i];
+  const left = sc.clips.filter(c => !st.heard[c] || !st.moved[c]).length;
+  $('next').disabled = left > 0;
+  $('need').textContent = left ? `${left} versiyon daha dinlenip puanlanmalı` : 'Hazır. Puanları değiştirebilirsin.';
+}
+
+function render() {
+  stop();
+  const sc = st.m.scenes[st.i], n = st.m.scenes.length;
+  $('stitle').textContent = `Cümle ${st.i + 1} / ${n}`;
+  $('prog').innerHTML = st.m.scenes.map((_, k) => `<i class="${k < st.i ? 'done' : k === st.i ? 'now' : ''}"></i>`).join('');
+  $('desk').innerHTML = sc.clips.map((c, k) => `
+    <div class="strip">
+      <button class="key" data-c="${c}" aria-label="Versiyon ${LETTERS[k]} çal">${LETTERS[k]}<span class="dot"></span></button>
+      <div class="fader">
+        <div class="scale" aria-hidden="true"><span>Mükemmel</span><span>İyi</span><span>Orta</span><span>Zayıf</span><span>Kötü</span></div>
+        <input type="range" min="0" max="100" step="1" value="${st.ratings[c] ?? 50}" data-c="${c}" aria-label="Versiyon ${LETTERS[k]} puanı" disabled>
+      </div>
+      <div class="val unset" id="v-${c}">puan yok</div>
+    </div>`).join('');
+  for (const c of sc.clips) {
+    if (st.ratings[c] != null) { st.heard[c] = st.moved[c] = true; showVal(c); }
+  }
+  $('desk').querySelectorAll('.key').forEach(b => {
+    if (st.heard[b.dataset.c]) { b.classList.add('heard'); b.closest('.strip').querySelector('input').disabled = false; }
+    b.onclick = () => play(b.dataset.c, b);
+  });
+  $('desk').querySelectorAll('input').forEach(r => {
+    r.oninput = () => { st.moved[r.dataset.c] = true; st.ratings[r.dataset.c] = +r.value; showVal(r.dataset.c); check(); save(); };
+  });
+  $('next').textContent = st.i === n - 1 ? 'Bitir ✓' : 'Sonraki →';
+  check();
+  sc.clips.concat(sc.ref).forEach(blobUrl);  // preload this scene
+  const nx = st.m.scenes[st.i + 1];
+  if (nx) nx.clips.concat(nx.ref).forEach(blobUrl);
+}
+
+function showVal(c) {
+  const v = $('v-' + c);
+  if (!v) return;
+  v.textContent = st.ratings[c];
+  v.classList.remove('unset');
+}
+
+$('refbtn').onclick = () => play(st.m.scenes[st.i].ref, null);
+$('next').onclick = () => {
+  if (st.i < st.m.scenes.length - 1) { st.i++; save(); render(); window.scrollTo(0, 0); }
+  else finish();
+};
+document.addEventListener('keydown', e => {
+  if ($('test').hidden || e.target.tagName === 'INPUT' && e.key !== ' ') return;
+  if (e.key === ' ') { e.preventDefault(); stop(); }
+  const k = parseInt(e.key, 10);
+  const keys = $('desk').querySelectorAll('.key');
+  if (k >= 1 && k <= keys.length) keys[k - 1].click();
+});
+
+const gate = () => { $('start').disabled = !($('hp').checked && $('hptype').value && st.m); };
+$('hp').onchange = gate;
+$('hptype').onchange = gate;
+$('start').onclick = () => { $('intro').hidden = true; $('test').hidden = false; render(); };
+
+async function finish() {
+  stop();
+  const rec = { v: st.m.version, pid: st.pid, hp: $('hptype').value, r: st.ratings,
+                sec: Math.round((Date.now() - st.t0) / 1000), ts: new Date().toISOString() };
+  $('test').hidden = true; $('done').hidden = false;
+  let ok = false;
+  try {
+    const db = await withTimeout(claude.use('db'), 8000);
+    const user = await withTimeout(claude.use('user'), 8000);
+    const uid = db && user ? await user.id() : null;
+    if (uid) { await db.doc('responses/' + uid).set(rec); ok = true; }
+  } catch (e) { ok = false; }
+  if (ok) {
+    $('saved').textContent = 'Puanların kaydedildi. Bu sayfayı kapatabilirsin.';
+    try { localStorage.removeItem('lt-progress'); } catch (e) {}
+  } else {
+    $('saved').textContent = 'Son bir adım kaldı:';
+    $('codebox').hidden = false;
+    $('code').value = 'LT1:' + btoa(unescape(encodeURIComponent(JSON.stringify(rec))));
+  }
+}
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('code').value); $('copied').textContent = 'Kopyalandı.'; }
+  catch (e) { $('code').select(); $('copied').textContent = 'Kod seçildi; Ctrl/Cmd+C ile kopyala.'; }
+};
+
+function withTimeout(p, ms) {
+  return Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+}
+
+async function ownerPanel() {
+  const user = await withTimeout(window.claude ? claude.use('user') : Promise.resolve(null), 10000);
+  if (!user || !(await user.isOwner())) return;
+  const db = await withTimeout(claude.use('db'), 10000);
+  if (!db) return;
+  db.collection('responses').onSnapshot(snap => {
+    const n = Array.isArray(snap) ? snap.length : snap && snap.docs ? snap.docs.length : (snap && snap.size) || 0;
+    $('owner').hidden = false;
+    $('owner').textContent = `Sahip görünümü: kaydedilmiş yanıt sayısı ${n}. (Kodla gelen yanıtlar buraya düşmez; onları Claude'a ilet.)`;
+  });
+}
+
+fetch('manifest.json').then(r => r.json()).then(m => {
+  st.m = m;
+  restore();
+  $('loadnote').textContent = `${m.scenes.length} cümle · her birinde ${m.scenes[0].clips.length} versiyon`;
+  if (st.i > 0) $('loadnote').textContent += ` · kaldığın yerden (${st.i + 1}) devam edeceksin`;
+  gate();
+}).catch(() => { $('loadnote').textContent = 'Sesler yüklenemedi. Sayfayı yenile.'; });
+ownerPanel().catch(() => {});
+}
+</script>
+</body>
+</html>
