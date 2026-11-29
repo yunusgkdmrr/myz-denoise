@@ -40,6 +40,8 @@ VBD_URLS = {
     "clean_testset_wav": "https://datashare.ed.ac.uk/bitstreams/dec213d3-bf57-4777-9663-c24bdce92d5e/download",
     "noisy_testset_wav": "https://datashare.ed.ac.uk/bitstreams/13c1bfbf-14a6-41db-9b41-8f7310f01ad5/download",
 }
+# mirror used when datashare refuses scripted downloads (HTTP 403 seen from Colab)
+VBD_HF_REPO = "JacobLinCool/VoiceBank-DEMAND-16k"
 # two training speakers held out for validation (speaker-disjoint; our choice)
 VAL_SPEAKERS = {"p226", "p287"}
 
@@ -114,8 +116,8 @@ def hash_unit(name: str) -> float:
 
 
 # ---------------------------------------------------------------- vbd
-def cmd_vbd(a):
-    raw, out = a.work / "raw" / "vbd", a.work / "vbd16"
+def _vbd_from_datashare(a, out: Path):
+    raw = a.work / "raw" / "vbd"
     for name, url in VBD_URLS.items():
         z = raw / f"{name}.zip"
         download(a.url_override.get(name, url), z)
@@ -124,6 +126,74 @@ def cmd_vbd(a):
                 zf.extractall(raw)
     for name in VBD_URLS:
         convert_dir(raw / name, out / name.replace("_28spk", ""), a.jobs)
+
+
+def _pick(cols, *keys):
+    for k in keys:
+        for c in cols:
+            if k in c.lower():
+                return c
+    raise KeyError(f"none of {keys} in columns {cols}")
+
+
+def write_hf_rows(rows, cols, out: Path, part: str) -> int:
+    """Write (clean, noisy) audio of HF rows as <id>.wav into out/{clean,noisy}_<part>set_wav."""
+    import io
+
+    import soundfile as sf
+
+    c_col, n_col = _pick(cols, "clean"), _pick(cols, "noisy")
+    id_col = next((c for c in cols if c.lower() in ("id", "name", "file", "filename", "utt_id")), None)
+    count = 0
+    for r in rows:
+        name = Path(r[id_col]).stem if id_col else Path(r[c_col]["path"]).stem
+        for col, kind in ((c_col, "clean"), (n_col, "noisy")):
+            x, sr = sf.read(io.BytesIO(r[col]["bytes"]), dtype="float32", always_2d=True)
+            x = x.mean(1)
+            if sr != FS:
+                from scipy.signal import resample_poly
+
+                g = np.gcd(sr, FS)
+                x = resample_poly(x, FS // g, sr // g).astype(np.float32)
+            d = out / f"{kind}_{part}set_wav"
+            d.mkdir(parents=True, exist_ok=True)
+            sf.write(d / f"{name}.wav", x, FS, subtype="PCM_16")
+        count += 1
+    return count
+
+
+def _vbd_from_hf(a, out: Path):
+    from datasets import Audio, load_dataset
+
+    for split, part in (("train", "train"), ("test", "test")):
+        ds = load_dataset(a.url_override.get("hf", VBD_HF_REPO), split=split)
+        cols = ds.column_names
+        for c in (_pick(cols, "clean"), _pick(cols, "noisy")):
+            ds = ds.cast_column(c, Audio(decode=False))
+        n = write_hf_rows(ds, cols, out, part)
+        print(f"hf {split}: {n} pairs (columns {cols})")
+
+
+def cmd_vbd(a):
+    out = a.work / "vbd16"
+    src = a.vbd_source
+    if src in ("auto", "datashare"):
+        try:
+            _vbd_from_datashare(a, out)
+            src = "datashare"
+        except subprocess.CalledProcessError:
+            if src == "datashare":
+                raise
+            print("datashare download refused -> falling back to Hugging Face mirror "
+                  f"{VBD_HF_REPO}")
+            src = "hf"
+    if src == "hf":
+        _vbd_from_hf(a, out)
+    n_tr = len(list((out / "clean_trainset_wav").glob("*.wav")))
+    n_te = len(list((out / "clean_testset_wav").glob("*.wav")))
+    print(f"vbd16 from {src}: {n_tr} train, {n_te} test pairs (expected 11572 / 824)")
+    if (n_tr, n_te) != (11572, 824):
+        print("WARNING: unexpected file counts -- check before training")
 
     # speaker-disjoint validation split, as a CSV manifest
     rows = []
@@ -137,6 +207,9 @@ def cmd_vbd(a):
         w.writerows(rows)
     n_val = sum(r["split"] == "val" for r in rows)
     print(f"split: {len(rows) - n_val} train / {n_val} val utterances")
+    if n_val == 0:
+        raise SystemExit(f"no validation speakers {VAL_SPEAKERS} found -- file names "
+                         f"look like {rows[0]['file'] if rows else '?'}; fix the naming first")
     pack(out, a.store / "vbd16.tar")
 
 
@@ -229,6 +302,7 @@ def main():
     ap.add_argument("--archive", default="freesound_000",
                     help="DNS-5 noise archive name, e.g. freesound_000 or audioset_000")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    ap.add_argument("--vbd-source", choices=["auto", "datashare", "hf"], default="auto")
     ap.add_argument("--url", action="append", default=[], metavar="KEY=URL",
                     help="override a download URL (testing)")
     a = ap.parse_args()

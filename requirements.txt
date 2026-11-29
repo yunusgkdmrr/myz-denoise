@@ -13,3 +13,4 @@ pyyaml
 tqdm
 pytest
 onnx
+datasets
