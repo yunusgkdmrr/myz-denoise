@@ -29,10 +29,12 @@ from torch.utils.data import DataLoader
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from denoise.data import VARIANTS, VBPairs, worker_init  # noqa: E402
 from denoise.metrics import pesq_wb  # noqa: E402
-from denoise.models.dtln import (DTLN, DTLNConfig, count_params, export_onnx,  # noqa: E402
-                                 neg_si_sdr_loss, negative_snr_loss)
+from denoise.models.dtln import (DTLN, DTLNConfig, capped_snr_loss,  # noqa: E402
+                                 count_params, export_onnx, neg_si_sdr_loss,
+                                 negative_snr_loss)
 
-LOSSES = {"snr": negative_snr_loss, "sisdr": neg_si_sdr_loss}
+LOSSES = {"snr": negative_snr_loss, "sisdr": neg_si_sdr_loss,
+          "snr_cap30": lambda e, r: capped_snr_loss(e, r, 30.0)}
 
 
 def evaluate(model, loader, device, loss_fn, pesq_n: int):

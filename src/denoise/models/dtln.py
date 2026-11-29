@@ -131,6 +131,24 @@ def negative_snr_loss(est: torch.Tensor, ref: torch.Tensor, eps: float = 1e-7) -
     return (-10 * torch.log10(snr + eps)).mean()
 
 
+def capped_snr_loss(est: torch.Tensor, ref: torch.Tensor, max_snr_db: float = 30.0,
+                    eps: float = 1e-8) -> torch.Tensor:
+    """Negative SNR with a soft ceiling (Wisdom et al., MixIT, 2020):
+
+        -10 log10( |s|^2 / (|s - s_hat|^2 + tau |s|^2) ),  tau = 10^(-max_snr_db / 10)
+
+    The plain SNR loss is unbounded below, so near-identity examples (clean
+    input, high SNR) can reach -40 dB and dominate the batch mean; the
+    ceiling stops rewarding them beyond max_snr_db.
+    """
+    n = min(est.shape[-1], ref.shape[-1])
+    est, ref = est[..., :n], ref[..., :n]
+    tau = 10 ** (-max_snr_db / 10)
+    num = ref.pow(2).sum(-1)
+    den = (ref - est).pow(2).sum(-1) + tau * num + eps
+    return (-10 * torch.log10(num / den + eps)).mean()
+
+
 def neg_si_sdr_loss(est: torch.Tensor, ref: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
     n = min(est.shape[-1], ref.shape[-1])
     est, ref = est[..., :n], ref[..., :n]

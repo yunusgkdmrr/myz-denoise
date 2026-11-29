@@ -7,8 +7,8 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from denoise.models.dtln import (DTLN, Stage1Step, Stage2Step, count_params,  # noqa: E402
-                                 negative_snr_loss)
+from denoise.models.dtln import (DTLN, Stage1Step, Stage2Step, capped_snr_loss,  # noqa: E402
+                                 count_params, negative_snr_loss)
 
 torch.manual_seed(0)
 FS = 16000
@@ -100,3 +100,11 @@ def test_can_overfit_a_tiny_batch():
         opt.step()
         first = loss.item() if first is None else first
     assert loss.item() < first - 5, (first, loss.item())
+
+
+def test_capped_snr_loss_is_bounded_and_matches_plain_at_low_snr():
+    ref = torch.randn(4, FS)
+    perfect = capped_snr_loss(ref.clone(), ref, 30.0)
+    assert abs(perfect.item() + 30.0) < 0.01            # ceiling at -30 dB
+    noisy = ref + 0.3 * torch.randn_like(ref)          # ~10 dB
+    assert abs(capped_snr_loss(noisy, ref).item() - negative_snr_loss(noisy, ref).item()) < 0.5
