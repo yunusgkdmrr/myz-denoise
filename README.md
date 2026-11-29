@@ -25,12 +25,15 @@ src/denoise/
   metrics.py           PESQ-WB, STOI/ESTOI, SI-SDR, SNR
   audio.py             loading/resampling to 16 kHz, mixing at a target SNR
   baselines/wiener.py  decision-directed Wiener + min-statistics noise tracking
+  data.py              VB-DEMAND pairs + S4/S5 augmentations
+  models/dtln.py       PyTorch DTLN, streaming steps, ONNX export
   models/dtln_onnx.py  frame-by-frame DTLN inference (delay-compensated)
 scripts/
   prepare_data.py      VB-DEMAND, DNS-5 noise, unseen-noise test set -> 16 kHz .tar on Drive
+  train.py             resumable DTLN training (S3/S4/S5), exports streaming ONNX
   evaluate.py          paired clean/noisy evaluation -> rows.csv, summary.md, latency.json
   fetch_pretrained_dtln.sh
-notebooks/             thin Colab runners (clone repo, run scripts, push results/)
+notebooks/             thin Colab runners: 01 data + baselines (CPU), 02 training (L4 GPU)
 results/               small result files committed from Colab
 tests/                 metric, mixing and alignment sanity tests
 docs/                  plan and results

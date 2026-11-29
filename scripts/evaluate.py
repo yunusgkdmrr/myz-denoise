@@ -29,18 +29,21 @@ SNR_BINS = [-np.inf, 0, 5, 10, 15, np.inf]
 BIN_LABELS = ["<0", "0-5", "5-10", "10-15", ">15"]
 
 
-def build_systems(names, dtln_dir, frame_times=None):
+def build_systems(names, dtln_dir, frame_times: dict | None = None):
     systems = {}
     for n in names:
         if n == "noisy":
             systems[n] = lambda x: x
         elif n == "wiener":
             systems[n] = wiener
-        elif n == "dtln_pretrained":
+        elif n == "dtln_pretrained" or "=" in n:
+            # "dtln_pretrained" or "<label>=<onnx dir>" for our own exported models
             from denoise.models.dtln_onnx import DTLNStreamer
 
-            st = DTLNStreamer(dtln_dir, threads=1)
-            systems[n] = lambda x, st=st: st.enhance(x, frame_times)
+            label, path = (n, dtln_dir) if n == "dtln_pretrained" else n.split("=", 1)
+            st = DTLNStreamer(path, threads=1)
+            ft = None if frame_times is None else frame_times.setdefault(label, [])
+            systems[label] = lambda x, st=st, ft=ft: st.enhance(x, ft)
         else:
             raise ValueError(f"unknown system {n}")
     return systems
@@ -116,12 +119,15 @@ def main():
                 print(f"{i + 1}/{len(files)}", file=sys.stderr)
 
     # latency: separate single-process pass so parallel workers don't distort timings
-    frame_times = []
-    if "dtln_pretrained" in a.systems:
-        st = build_systems(["dtln_pretrained"], a.dtln_dir, frame_times)["dtln_pretrained"]
+    frame_times = {}
+    streamers = [n for n in a.systems if n == "dtln_pretrained" or "=" in n]
+    if streamers:
+        lat_sys = build_systems(streamers, a.dtln_dir, frame_times)
         for cf in files[: a.latency_files]:
-            st(load(Path(a.noisy) / cf.name))
-    systems = a.systems
+            x = load(Path(a.noisy) / cf.name)
+            for fn in lat_sys.values():
+                fn(x)
+    systems = [n.split("=", 1)[0] for n in a.systems]
 
     with open(out / "rows.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
@@ -154,11 +160,13 @@ def main():
     print("\n".join(lines))
 
     if frame_times:
-        t = np.array(frame_times[50:]) * 1000
         budget = 128 / 16000 * 1000
-        lat = {"mean_ms": float(t.mean()), "p99_ms": float(np.percentile(t, 99)),
-               "max_ms": float(t.max()), "budget_ms": budget, "rtf": float(t.mean() / budget),
-               "frames": int(len(t))}
+        lat = {}
+        for label, ft in frame_times.items():
+            t = np.array(ft[50:]) * 1000
+            lat[label] = {"mean_ms": float(t.mean()), "p99_ms": float(np.percentile(t, 99)),
+                          "max_ms": float(t.max()), "budget_ms": budget,
+                          "rtf": float(t.mean() / budget), "frames": int(len(t))}
         (out / "latency.json").write_text(json.dumps(lat, indent=1))
         print(json.dumps(lat, indent=1))
 
