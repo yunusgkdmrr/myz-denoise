@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -28,8 +29,8 @@ SNR_BINS = [-np.inf, 0, 5, 10, 15, np.inf]
 BIN_LABELS = ["<0", "0-5", "5-10", "10-15", ">15"]
 
 
-def build_systems(names, dtln_dir):
-    systems, frame_times = {}, []
+def build_systems(names, dtln_dir, frame_times=None):
+    systems = {}
     for n in names:
         if n == "noisy":
             systems[n] = lambda x: x
@@ -42,7 +43,36 @@ def build_systems(names, dtln_dir):
             systems[n] = lambda x, st=st: st.enhance(x, frame_times)
         else:
             raise ValueError(f"unknown system {n}")
-    return systems, frame_times
+    return systems
+
+
+# ---- per-process worker state (each process builds its own ONNX sessions)
+_W = {}
+
+
+def _init_worker(names, dtln_dir, noisy_dir, clean_through):
+    import os
+
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    _W.update(systems=build_systems(names, dtln_dir), noisy_dir=Path(noisy_dir),
+              clean_through=clean_through)
+
+
+def _eval_file(cf):
+    cf = Path(cf)
+    clean = load(cf)
+    noisy = load(_W["noisy_dir"] / cf.name)
+    n = min(len(clean), len(noisy))
+    clean, noisy = clean[:n], noisy[:n]
+    in_snr = snr(clean, noisy)
+    rows = []
+    for s, fn in _W["systems"].items():
+        rows.append({"file": cf.name, "cond": "noisy", "in_snr": in_snr, "sys": s,
+                     **all_metrics(clean, fn(noisy))})
+        if _W["clean_through"] and s != "noisy":
+            rows.append({"file": cf.name, "cond": "clean_through", "in_snr": np.inf,
+                         "sys": s, **all_metrics(clean, fn(clean))})
+    return rows
 
 
 def main():
@@ -54,31 +84,44 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--clean-through", action="store_true",
                     help="also feed clean speech to each system (distortion test)")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+                    help="parallel worker processes for quality metrics")
+    ap.add_argument("--latency-files", type=int, default=40,
+                    help="files used for the single-process latency measurement")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    systems, frame_times = build_systems(a.systems, a.dtln_dir)
     files = sorted(Path(a.clean).glob("*.wav"))
     if a.limit:
         files = files[: a.limit]
 
+    # quality metrics: parallel over files
+    init = (a.systems, a.dtln_dir, a.noisy, a.clean_through)
     rows = []
-    for i, cf in enumerate(files):
-        clean = load(cf)
-        noisy = load(Path(a.noisy) / cf.name)
-        n = min(len(clean), len(noisy))
-        clean, noisy = clean[:n], noisy[:n]
-        in_snr = snr(clean, noisy)
-        for s, fn in systems.items():
-            rows.append({"file": cf.name, "cond": "noisy", "in_snr": in_snr, "sys": s,
-                         **all_metrics(clean, fn(noisy))})
-            if a.clean_through and s != "noisy":
-                rows.append({"file": cf.name, "cond": "clean_through", "in_snr": np.inf,
-                             "sys": s, **all_metrics(clean, fn(clean))})
-        if (i + 1) % 50 == 0:
-            print(f"{i + 1}/{len(files)}", file=sys.stderr)
+    if a.jobs > 1:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(a.jobs, initializer=_init_worker, initargs=init) as ex:
+            for i, r in enumerate(ex.map(_eval_file, map(str, files), chunksize=4)):
+                rows += r
+                if (i + 1) % 100 == 0:
+                    print(f"{i + 1}/{len(files)}", file=sys.stderr)
+    else:
+        _init_worker(*init)
+        for i, cf in enumerate(files):
+            rows += _eval_file(cf)
+            if (i + 1) % 100 == 0:
+                print(f"{i + 1}/{len(files)}", file=sys.stderr)
+
+    # latency: separate single-process pass so parallel workers don't distort timings
+    frame_times = []
+    if "dtln_pretrained" in a.systems:
+        st = build_systems(["dtln_pretrained"], a.dtln_dir, frame_times)["dtln_pretrained"]
+        for cf in files[: a.latency_files]:
+            st(load(Path(a.noisy) / cf.name))
+    systems = a.systems
 
     with open(out / "rows.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
