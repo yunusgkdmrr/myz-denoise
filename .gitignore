@@ -1,0 +1,18 @@
+# data and large artifacts live on Google Drive, not in git
+data/
+pretrained/
+checkpoints/
+runs/
+*.wav
+*.flac
+*.pt
+*.ckpt
+*.onnx
+!docs/samples/*.wav
+
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/
+.DS_Store
+.venv/

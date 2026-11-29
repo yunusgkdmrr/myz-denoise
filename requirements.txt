@@ -1,0 +1,14 @@
+numpy
+scipy
+soundfile
+pandas
+tabulate
+matplotlib
+pesq
+pystoi
+onnxruntime
+torch
+torchaudio
+pyyaml
+tqdm
+pytest
