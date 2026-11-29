@@ -14,7 +14,7 @@ distortion), for real-time latency, and with a blind listening test.
 | Phase | State |
 |---|---|
 | 0 · Feasibility study, plan, repo skeleton | done ([results](docs/results/feasibility/)) |
-| 1 · Data + full-test-set baselines | next |
+| 1 · Data + full-test-set baselines | in progress — `notebooks/01_data_and_baselines.ipynb` |
 | 2–3 · PyTorch DTLN, ablations S3–S5, ONNX streaming | — |
 | 4–5 · Statistics, listening test, demo, report | — |
 
@@ -27,8 +27,11 @@ src/denoise/
   baselines/wiener.py  decision-directed Wiener + min-statistics noise tracking
   models/dtln_onnx.py  frame-by-frame DTLN inference (delay-compensated)
 scripts/
+  prepare_data.py      VB-DEMAND, DNS-5 noise, unseen-noise test set -> 16 kHz .tar on Drive
   evaluate.py          paired clean/noisy evaluation -> rows.csv, summary.md, latency.json
   fetch_pretrained_dtln.sh
+notebooks/             thin Colab runners (clone repo, run scripts, push results/)
+results/               small result files committed from Colab
 tests/                 metric, mixing and alignment sanity tests
 docs/                  plan and results
 ```
