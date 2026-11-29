@@ -1,0 +1,8 @@
+### Clean speech in → out (identity = PESQ 4.64, STOI 1.0)
+
+Lower values mean the system distorts speech even when there is no noise.
+
+| sys             |   pesq |   stoi |   estoi |   sisdr |
+|:----------------|-------:|-------:|--------:|--------:|
+| wiener          |  4.078 |  0.993 |   0.973 |  26.072 |
+| dtln_pretrained |  4.064 |  0.983 |   0.955 |  27.858 |

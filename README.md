@@ -14,8 +14,8 @@ distortion), for real-time latency, and with a blind listening test.
 | Phase | State |
 |---|---|
 | 0 · Feasibility study, plan, repo skeleton | done ([results](docs/results/feasibility/)) |
-| 1 · Data + full-test-set baselines | in progress — `notebooks/01_data_and_baselines.ipynb` |
-| 2–3 · PyTorch DTLN, ablations S3–S5, ONNX streaming | — |
+| 1 · Data + full-test-set baselines | done — [VB-DEMAND](results/report/vbd_test/table.md), [unseen noise](results/report/ood/table.md) |
+| 2–3 · PyTorch DTLN, ablations S3–S5, ONNX streaming | code done and tested; training next (`notebooks/02_train.ipynb`) |
 | 4–5 · Statistics, listening test, demo, report | — |
 
 ## Layout
