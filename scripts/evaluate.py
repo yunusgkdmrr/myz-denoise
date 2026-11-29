@@ -99,6 +99,8 @@ def main():
     files = sorted(Path(a.clean).glob("*.wav"))
     if a.limit:
         files = files[: a.limit]
+    if not files:
+        raise SystemExit(f"no .wav files in {a.clean} -- is the data prepared/unpacked?")
 
     # quality metrics: parallel over files
     init = (a.systems, a.dtln_dir, a.noisy, a.clean_through)

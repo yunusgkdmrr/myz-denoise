@@ -244,7 +244,10 @@ def cmd_ood(a):
 
     vb = a.work / "vbd16" / "clean_testset_wav"
     noises = sorted((a.work / "dns_noise16" / "test").glob("*.wav"))
-    assert noises, "run dns-noise first (and unpack)"
+    if not noises:
+        raise SystemExit("no DNS test noises -- run dns-noise first (and unpack)")
+    if not any(vb.glob("*.wav")):
+        raise SystemExit("no VB-DEMAND test speech -- run vbd first (and unpack)")
     rng = np.random.default_rng(OOD_SEED)
     utts = sorted(vb.glob("*.wav"))
     utts = [utts[i] for i in sorted(rng.choice(len(utts), min(OOD_UTTERANCES, len(utts)), replace=False))]
