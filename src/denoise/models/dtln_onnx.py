@@ -45,8 +45,9 @@ class DTLNStreamer:
     def enhance(self, x: np.ndarray, frame_times: list | None = None) -> np.ndarray:
         BL, BS = self.BL, self.BS
         in1, in2 = self._zeros(self.s1), self._zeros(self.s2)
+        # tail of 2*BL zeros so the last input samples are fully overlap-added
         xp = np.concatenate([np.zeros(BL - BS, np.float32), x.astype(np.float32),
-                             np.zeros(BL, np.float32)])
+                             np.zeros(2 * BL, np.float32)])
         out = np.zeros(len(xp), np.float32)
         ib = np.zeros(BL, np.float32)
         ob = np.zeros(BL, np.float32)
