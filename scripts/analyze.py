@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -211,6 +212,16 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     df = load(a.dirs)
+    if a.ood:
+        # drop pairs whose real SNR misses every mixing level: the random noise excerpt
+        # was (near-)silent, so the pair is effectively clean->clean (found in error analysis)
+        lv = np.array(OOD_LEVELS)
+        base = df[(df.cond == "noisy") & (df.sys == "noisy")].set_index("file").in_snr
+        bad = base[base.apply(lambda v: np.abs(lv - v).min() > 1.0)].index
+        if len(bad):
+            print(f"excluding {len(bad)} pairs whose measured SNR misses the target: "
+                  f"{', '.join(bad)}", file=sys.stderr)
+            df = df[~df.file.isin(bad)]
     nz = df[df.cond == "noisy"]
     (out / "table.md").write_text(f"## {a.name}: main comparison\n\n" + main_table(nz, a.ref))
     tabs, count = snr_bins(nz, a.ood)

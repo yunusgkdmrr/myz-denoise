@@ -241,6 +241,7 @@ def cmd_ood(a):
     import soundfile as sf
 
     from denoise.audio import mix_at_snr
+    from denoise.metrics import snr
 
     vb = a.work / "vbd16" / "clean_testset_wav"
     noises = sorted((a.work / "dns_noise16" / "test").glob("*.wav"))
@@ -263,6 +264,8 @@ def cmd_ood(a):
             if np.sqrt(np.mean(noise**2)) < 1e-4:  # skip near-silent noise clips
                 continue
             noisy = mix_at_snr(clean, noise, snr_db, rng)
+            if abs(snr(clean, noisy) - snr_db) > 0.5:  # silent excerpt of the noise clip
+                continue
             peak = np.abs(noisy).max()
             scale = 0.99 / peak if peak > 0.99 else 1.0  # avoid clipping, keep SNR
             name = f"{u.stem}_snr{snr_db:+d}.wav"
