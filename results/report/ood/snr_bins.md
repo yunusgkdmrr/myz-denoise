@@ -1,4 +1,4 @@
-## Unseen DNS noise: improvement by input SNR
+## Unseen DNS noise (all valid pairs): improvement by input SNR
 
 ### ΔSI-SDR (dB) over noisy
 

@@ -111,6 +111,14 @@ def pack(src: Path, tar_path: Path):
     print(f"packed {src} -> {tar_path} ({tar_path.stat().st_size / 1e9:.2f} GB)")
 
 
+def recording_id(name: str) -> str:
+    """DNS-5 noise files are numbered segments of one source recording,
+    e.g. door_Freesound_validated_264889_7.wav -> door_Freesound_validated_264889."""
+    import re
+
+    return re.sub(r"_\d+$", "", Path(name).stem)
+
+
 def hash_unit(name: str) -> float:
     return int(hashlib.md5(name.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
 
@@ -224,7 +232,10 @@ def cmd_dns_noise(a):
     files = sorted(f for f in raw.rglob("*.wav") if not f.name.startswith("._"))
     pairs = []
     for f in files:
-        split = "test" if hash_unit(f.name) < DNS_TEST_FRACTION else "train"
+        # split by SOURCE RECORDING, not by file: segments of one recording must not
+        # land on both sides (independent review found 63% of OOD pairs affected
+        # when splitting by file name)
+        split = "test" if hash_unit(recording_id(f.name)) < DNS_TEST_FRACTION else "train"
         pairs.append((f, out / split / f.name))
     with ProcessPoolExecutor(a.jobs) as ex:
         res = list(ex.map(to16k, pairs, chunksize=32))
@@ -281,6 +292,23 @@ def cmd_ood(a):
     pack(out, a.store / "ood16.tar")
 
 
+# ---------------------------------------------------------------- disjoint OOD subset
+def cmd_ood_disjoint(a):
+    """List OOD pairs whose noise recording has no segment in the training noise.
+    Needed for data prepared before the recording-level split was introduced."""
+    train = {recording_id(f.name) for f in (a.work / "dns_noise16" / "train").glob("*.wav")}
+    with open(a.work / "ood16" / "manifest.csv") as fh:
+        rows = list(csv.DictReader(fh))
+    keep = [r["file"] for r in rows if recording_id(r["noise"]) not in train]
+    test_recs = {recording_id(r["noise"]) for r in rows}
+    out = Path(a.list_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(keep) + "\n")
+    print(f"{len(train)} training noise recordings; {len(test_recs & train)} of "
+          f"{len(test_recs)} OOD noise recordings also appear in training; "
+          f"{len(keep)} of {len(rows)} OOD pairs are recording-disjoint -> {out}")
+
+
 # ---------------------------------------------------------------- unpack
 def cmd_unpack(a):
     a.work.mkdir(parents=True, exist_ok=True)
@@ -302,7 +330,8 @@ def cmd_unpack(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["vbd", "dns-noise", "ood", "unpack"])
+    ap.add_argument("cmd", choices=["vbd", "dns-noise", "ood", "ood-disjoint", "unpack"])
+    ap.add_argument("--list-out", default="results/baselines/ood/disjoint_files.txt")
     ap.add_argument("--work", type=Path, default=Path("/content/work"))
     ap.add_argument("--store", type=Path, default=Path("/content/drive/MyDrive/myz-denoise/data"))
     ap.add_argument("--archive", default="freesound_000",
@@ -313,7 +342,8 @@ def main():
                     help="override a download URL (testing)")
     a = ap.parse_args()
     a.url_override = dict(kv.split("=", 1) for kv in a.url)
-    {"vbd": cmd_vbd, "dns-noise": cmd_dns_noise, "ood": cmd_ood, "unpack": cmd_unpack}[a.cmd](a)
+    {"vbd": cmd_vbd, "dns-noise": cmd_dns_noise, "ood": cmd_ood, "ood-disjoint": cmd_ood_disjoint,
+     "unpack": cmd_unpack}[a.cmd](a)
 
 
 if __name__ == "__main__":

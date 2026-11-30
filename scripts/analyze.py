@@ -39,7 +39,14 @@ def load(dirs) -> pd.DataFrame:
         df = pd.read_csv(Path(d) / "rows.csv")
         parts.append(df)
     df = pd.concat(parts, ignore_index=True)
-    df = df.drop_duplicates(["file", "cond", "sys"], keep="first")
+    dup = df.duplicated(["file", "cond", "sys"], keep="first")
+    if dup.any():
+        clash = df[dup].groupby("sys").size()
+        extra = [s for s in clash.index if s != "noisy"]
+        if extra:  # the shared 'noisy' rows are expected; anything else is a label clash
+            print(f"WARNING: duplicate rows for systems {extra}: keeping the first folder's",
+                  file=sys.stderr)
+    df = df[~dup]
     return df
 
 
@@ -49,11 +56,28 @@ def paired(df: pd.DataFrame, metric: str) -> pd.DataFrame:
     return m.dropna()
 
 
-def boot_ci(x: np.ndarray, n: int = 2000, seed: int = 0):
+def boot_ci(x: np.ndarray, n: int = 2000, seed: int = 0, clusters=None):
+    """Percentile bootstrap CI of the mean. With `clusters` (one label per item),
+    whole clusters are resampled (e.g. the same utterance mixed at several SNRs),
+    which keeps the CI honest when items are not independent."""
+    x = np.asarray(x, dtype=float)
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(x), (n, len(x)))
-    means = x[idx].mean(1)
+    if clusters is None:
+        idx = rng.integers(0, len(x), (n, len(x)))
+        return np.percentile(x[idx].mean(1), [2.5, 97.5])
+    labels, inv = np.unique(np.asarray(clusters), return_inverse=True)
+    sums = np.bincount(inv, weights=x, minlength=len(labels))
+    cnts = np.bincount(inv, minlength=len(labels)).astype(float)
+    pick = rng.integers(0, len(labels), (n, len(labels)))
+    means = sums[pick].sum(1) / cnts[pick].sum(1)
     return np.percentile(means, [2.5, 97.5])
+
+
+CLUSTER = None  # set in main(): maps file -> cluster label, or None
+
+
+def ci(x, index):
+    return boot_ci(np.asarray(x), clusters=None if CLUSTER is None else [CLUSTER(f) for f in index])
 
 
 def holm(pvals: dict) -> dict:
@@ -88,23 +112,26 @@ def main_table(nz: pd.DataFrame, ref: str) -> str:
                     d = M[s] - M[ref]
                     pv[s] = wilcoxon(d).pvalue if np.any(d != 0) else 1.0
         pv = holm(pv) if pv else {}
-        lines += [f"### {NAMES[metric]}  (n = {len(M)} utterances)", "",
-                  f"| system | mean [95% CI] | Δ vs noisy [95% CI] | vs {ref}: Δ, p (Holm) |",
-                  "|---|---|---|---|"]
+        lines += [f"### {NAMES[metric]}  (n = {len(M)} files)", "",
+                  f"| system | mean [95% CI] | Δ vs noisy [95% CI] | vs {ref}: mean Δ / median Δ / "
+                  f"files better | p (Wilcoxon, Holm) |",
+                  "|---|---|---|---|---|"]
         for s in systems:
             x = M[s].to_numpy()
-            lo, hi = boot_ci(x)
+            lo, hi = ci(x, M.index)
             row = f"| {s} | {x.mean():.3f} [{lo:.3f}, {hi:.3f}] |"
             if "noisy" in M and s != "noisy":
                 d = (M[s] - M["noisy"]).to_numpy()
-                dlo, dhi = boot_ci(d)
+                dlo, dhi = ci(d, M.index)
                 row += f" {d.mean():+.3f} [{dlo:+.3f}, {dhi:+.3f}] |"
             else:
                 row += " — |"
             if s in pv:
-                row += f" {(M[s] - M[ref]).mean():+.3f}, p={fmt_p(pv[s])} |"
+                d = M[s] - M[ref]
+                row += (f" {d.mean():+.3f} / {d.median():+.3f} / {100 * (d > 0).mean():.0f}% |"
+                        f" {fmt_p(pv[s])} |")
             else:
-                row += " — |"
+                row += " — | — |"
             lines.append(row)
         lines.append("")
     return "\n".join(lines)
@@ -206,6 +233,7 @@ def main():
     ap.add_argument("--name", default="test")
     ap.add_argument("--ref", default="wiener", help="system the others are tested against")
     ap.add_argument("--ood", action="store_true", help="bin by the fixed mixing SNR levels")
+    ap.add_argument("--only-files", help="text file with the file names to keep (one per line)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -222,8 +250,20 @@ def main():
             print(f"excluding {len(bad)} pairs whose measured SNR misses the target: "
                   f"{', '.join(bad)}", file=sys.stderr)
             df = df[~df.file.isin(bad)]
+    if a.only_files:
+        keep = {ln.strip() for ln in Path(a.only_files).read_text().splitlines() if ln.strip()}
+        print(f"restricting to {len(keep & set(df.file))} files from {a.only_files}", file=sys.stderr)
+        df = df[df.file.isin(keep)]
+    global CLUSTER
+    # unseen-noise pairs reuse each utterance at up to 6 SNRs: resample by utterance
+    CLUSTER = (lambda f: f.split("_snr")[0]) if a.ood else None
     nz = df[df.cond == "noisy"]
-    (out / "table.md").write_text(f"## {a.name}: main comparison\n\n" + main_table(nz, a.ref))
+    note = ("CIs: percentile bootstrap of the mean"
+            + (", resampling whole utterances (each is mixed at several SNRs)" if a.ood else "")
+            + ". 'files better' = share of files where the system beats the reference; the"
+            " Wilcoxon signed-rank test is about the median difference, so read p together with"
+            " median Δ and that share, not with the mean.\n\n")
+    (out / "table.md").write_text(f"## {a.name}: main comparison\n\n" + note + main_table(nz, a.ref))
     tabs, count = snr_bins(nz, a.ood)
     (out / "snr_bins.md").write_text(f"## {a.name}: improvement by input SNR\n\n"
                                      + bins_md(tabs, count))
