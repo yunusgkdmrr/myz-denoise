@@ -15,7 +15,7 @@ distortion), for real-time latency, and with a blind listening test.
 |---|---|
 | 0 · Feasibility study, plan, repo skeleton | done ([results](docs/results/feasibility/)) |
 | 1 · Data + full-test-set baselines | done — [VB-DEMAND](results/report/vbd_test/table.md), [unseen noise](results/report/ood/table.md) |
-| 2–3 · PyTorch DTLN, ablations S3–S5, ONNX streaming | code done and tested; training next (`notebooks/02_train.ipynb`) |
+| 2–3 · PyTorch DTLN, ablations S3–S5 (+capped loss), ONNX streaming | done — best model S5cap |
 | 4–5 · Statistics, listening test, demo, report | — |
 
 ## Layout

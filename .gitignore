@@ -17,5 +17,3 @@ __pycache__/
 .DS_Store
 .venv/
 
-# listening test build output (clips are published with the page; key.csv is committed separately on purpose)
-listening_test/build/
