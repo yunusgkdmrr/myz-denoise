@@ -31,7 +31,7 @@ from scipy.stats import wilcoxon
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from analyze import boot_ci, holm  # noqa: E402
 
-ORDER = ["hidden_ref", "S5cap", "dtln_pretrained", "S3", "wiener", "noisy"]
+ORDER = ["hidden_ref", "S5cap", "dtln_pretrained", "S3", "wiener", "noisy", "anchor_lp35"]
 
 
 def decode_codes(text: str) -> list[dict]:
@@ -110,7 +110,7 @@ def main():
 
     wide = keep.pivot_table(index=["pid", "scene"], columns="system", values="score")
     pv, diffs = {}, {}
-    for s1, s2 in combinations([s for s in systems if s != "hidden_ref"], 2):
+    for s1, s2 in combinations([s for s in systems if s not in ("hidden_ref", "anchor_lp35")], 2):
         d = (wide[s1] - wide[s2]).dropna()
         diffs[(s1, s2)] = d.mean()
         pv[(s1, s2)] = wilcoxon(d).pvalue if len(d) > 5 and np.any(d != 0) else 1.0

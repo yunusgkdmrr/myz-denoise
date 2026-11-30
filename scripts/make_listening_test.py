@@ -3,7 +3,8 @@
 For each selected scene (one noisy utterance) every system's output is
 rendered, plus the clean signal twice: once as the labelled reference and
 once hidden among the versions (listener screening, ITU-R BS.1534 style).
-Clips are loudness-equalised and encoded as small MP3s with anonymous ids.
+A 3.5 kHz low-pass copy of the clean signal is added as the standard low
+anchor. Clips are loudness-equalised and encoded as small MP3s with anonymous ids.
 
     python scripts/make_listening_test.py \
         --set vbd:/content/work/vbd16/clean_testset_wav:/content/work/vbd16/noisy_testset_wav:4 \
@@ -39,14 +40,17 @@ FS = 16000
 TARGET_DBFS = -26.0
 
 
-def pick_scenes(clean_dir: Path, noisy_dir: Path, n: int, seed: int, min_s=2.0, max_s=6.0):
-    """n utterances spread evenly over the input-SNR range, mid-length only."""
+def pick_scenes(clean_dir: Path, noisy_dir: Path, n: int, seed: int, lo_snr=-99.0, hi_snr=99.0,
+                min_s=2.0, max_s=6.0):
+    """n utterances spread evenly over the input-SNR range [lo_snr, hi_snr], mid-length only."""
     cand = []
     for cf in sorted(clean_dir.glob("*.wav")):
         c, y = load(cf), load(noisy_dir / cf.name)
         if not (min_s <= len(c) / FS <= max_s):
             continue
-        cand.append((snr(c, y), cf.name))
+        v = snr(c, y)
+        if lo_snr <= v <= hi_snr:
+            cand.append((v, cf.name))
     cand.sort()
     if len(cand) <= n:
         return [name for _, name in cand]
@@ -67,6 +71,13 @@ def level(x: np.ndarray) -> np.ndarray:
     return y * (0.98 / peak) if peak > 0.98 else y
 
 
+def anchor_lp35(x: np.ndarray) -> np.ndarray:
+    """ITU-R BS.1534 low anchor: the reference low-pass filtered at 3.5 kHz."""
+    from scipy.signal import butter, sosfiltfilt
+
+    return sosfiltfilt(butter(8, 3500, fs=FS, output="sos"), x).astype(np.float32)
+
+
 def to_mp3(x: np.ndarray, path: Path):
     import soundfile as sf
 
@@ -78,7 +89,8 @@ def to_mp3(x: np.ndarray, path: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", action="append", required=True, metavar="NAME:CLEAN:NOISY:N")
+    ap.add_argument("--set", action="append", required=True,
+                    metavar="NAME:CLEAN:NOISY:N[:MIN_SNR:MAX_SNR]")
     ap.add_argument("--systems", nargs="+", required=True)
     ap.add_argument("--dtln-dir", default="pretrained/dtln")
     ap.add_argument("--seed", type=int, default=7)
@@ -95,15 +107,18 @@ def main():
         return hashlib.sha1("|".join(map(str, parts + (a.seed,))).encode()).hexdigest()[:10]
 
     for spec in a.set:
-        name, cdir, ndir, n = spec.split(":")
-        for f in pick_scenes(Path(cdir), Path(ndir), int(n), a.seed):
+        parts = spec.split(":")
+        name, cdir, ndir, n = parts[:4]
+        lo, hi = (float(parts[4]), float(parts[5])) if len(parts) == 6 else (-99.0, 99.0)
+        for f in pick_scenes(Path(cdir), Path(ndir), int(n), a.seed, lo, hi):
             clean, noisy = load(Path(cdir) / f), load(Path(ndir) / f)
             L = min(len(clean), len(noisy))
             clean, noisy = clean[:L], noisy[:L]
             sid = f"{name}-{Path(f).stem}"
             ref_id = clip_id(sid, "reference")
             to_mp3(level(clean), clips_dir / f"{ref_id}.mp3")
-            versions = [("hidden_ref", clean)] + [(s, fn(noisy)[:L]) for s, fn in systems.items()]
+            versions = [("hidden_ref", clean), ("anchor_lp35", anchor_lp35(clean))] + \
+                [(s, fn(noisy)[:L]) for s, fn in systems.items()]
             ids = []
             for s, y in versions:
                 cid = clip_id(sid, s)
