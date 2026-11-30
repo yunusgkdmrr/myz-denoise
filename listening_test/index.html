@@ -59,10 +59,12 @@ ol{padding-left:22px;max-width:66ch}li{margin:4px 0}
 <main class="band">
   <section id="intro" class="card">
     <h1>Dinleme testi</h1>
-    <p>Gürültü bastırma yöntemlerini karşılaştırıyoruz (İTÜ MYZ307E dönem projesi). Her ekranda aynı İngilizce cümlenin birkaç versiyonunu dinleyip her birine <b>genel ses kalitesi</b> puanı vereceksin. Yaklaşık <b>10 dakika</b> sürer.</p>
+    <p>Gürültü bastırma yöntemlerini karşılaştırıyoruz (İTÜ MYZ307E dönem projesi). Her ekranda aynı İngilizce cümlenin 7 versiyonunu dinleyip her birine <b>genel ses kalitesi</b> puanı vereceksin. Yaklaşık <b>10 dakika</b> sürer.</p>
     <ol>
       <li>Önce <b>Referans</b>'ı dinle: bu, gürültüsüz orijinal kayıt.</li>
-      <li>Harfli versiyonların her birini dinle ve sürgüyle 0–100 arası puan ver. Referansla aynı ses → 100.</li>
+      <li>Harfli versiyonların her birini dinle ve sürgüyle 0–100 arası puan ver: <b>referansa ne kadar yakın?</b> Referansla birebir aynı → 100.</li>
+      <li><b>"Anlaşılır mı" diye değil, "temiz referanstan ne kadar farklı" diye puanla.</b> Her kelime anlaşılsa bile arka plandaki gürültü, boğukluk, metalik/robotik ses ya da kesik kesik konuşma puanı düşürür. Belirgin gürültü 20–50, hafif bir fark 60–85 gibi.</li>
+      <li>Versiyonlardan biri gizlice referansın aynısı; onu bulup 100 ver. Biri de bilerek boğuk yapıldı; ona düşük puan ver.</li>
       <li>Versiyonlar arasında istediğin kadar gidip gelebilirsin. Sıra her ekranda karışık.</li>
     </ol>
     <p class="note">Hiçbir kişisel bilgi toplanmaz; yalnızca puanların ve kulaklık türü kaydedilir.</p>
@@ -74,7 +76,7 @@ ol{padding-left:22px;max-width:66ch}li{margin:4px 0}
 
   <section id="test" hidden>
     <div class="top">
-      <div><h2 id="stitle">Cümle 1</h2><span class="mute" id="shint">Her versiyonu dinle, sonra puanla.</span></div>
+      <div><h2 id="stitle">Cümle 1</h2><span class="mute" id="shint">Referansla karşılaştır: aynısı 100; gürültü ya da bozulma duyuldukça düşür.</span></div>
       <div class="prog" id="prog" aria-label="ilerleme"></div>
     </div>
     <div class="ref"><button id="refbtn">▶ Referans (temiz)</button><span class="note">Boşluk tuşu: çalanı durdurur · 1–9: versiyonu çalar</span></div>
