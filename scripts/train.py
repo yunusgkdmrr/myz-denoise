@@ -1,4 +1,4 @@
-"""Train DTLN on VoiceBank-DEMAND (variants S3/S4/S5), resumable, Colab-friendly.
+"""Train DTLN on VoiceBank-DEMAND (variants S3-S6), resumable, Colab-friendly.
 
     python scripts/train.py --variant S3 --data /content/work \
         --run-dir /content/drive/MyDrive/myz-denoise/runs/S3

@@ -64,3 +64,41 @@ def test_dns_noise_replacement(tmp_path):
                  dns_noise_dir=nd)
     y, c = ds[0]
     assert abs(snr(c.numpy(), y.numpy())) < 0.3   # mixed at exactly 0 dB
+
+
+def test_band_edge_filter_is_linear_aligned_and_touches_only_the_top_band():
+    from denoise.data import band_edge
+    rng = np.random.default_rng(1)
+    x = rng.standard_normal(4 * FS).astype(np.float32) * 0.1
+    n = rng.standard_normal(4 * FS).astype(np.float32) * 0.05
+    for how in ("lowpass", "reresample", "alias"):
+        for seed in range(5):
+            f = lambda z: band_edge(z, np.random.default_rng(seed), how)
+            fx = f(x)
+            assert fx.shape == x.shape
+            assert np.allclose(f(x + n), fx + f(n), atol=1e-5)          # same linear filter
+            X, F = np.abs(np.fft.rfft(x)), np.abs(np.fft.rfft(fx))
+            k = np.fft.rfftfreq(len(x), 1 / FS)
+            low = k < 5000
+            assert np.median(F[low] / X[low]) > 0.97                     # speech band kept
+            assert np.corrcoef(x, fx)[0, 1] > 0.9                        # no time shift
+            top = k > 7800
+            change_db = 10 * np.log10((F[top] ** 2).sum() / (X[top] ** 2).sum())
+            assert abs(change_db) > 1.0                                  # edge changed
+
+
+def test_s6_applies_identical_filter_to_clean_and_noisy(tmp_path):
+    from denoise.data import band_edge
+    make_vbd(tmp_path)
+    ds = VBPairs(tmp_path, seg_sec=1.0, aug=AugConfig(p_band=1.0))
+    raw_c = sf.read(tmp_path / "clean_trainset_wav" / ds.names[0], dtype="float32")[0]
+    raw_y = sf.read(tmp_path / "noisy_trainset_wav" / ds.names[0], dtype="float32")[0]
+    for trial in range(6):
+        ds.rng, mirror = np.random.default_rng(trial), np.random.default_rng(trial)
+        y, c = (t.numpy() for t in ds[0])
+        a = int(mirror.integers(0, len(raw_c) - FS + 1))   # crop
+        mirror.random(); mirror.random()                   # aug choice, p_band draw
+        seed = int(mirror.integers(2**31))
+        want_c = band_edge(raw_c[a:a + FS], np.random.default_rng(seed))
+        want_y = band_edge(raw_y[a:a + FS], np.random.default_rng(seed))
+        assert np.allclose(c, want_c, atol=1e-6) and np.allclose(y, want_y, atol=1e-6)

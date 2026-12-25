@@ -4,6 +4,8 @@ Variants (docs/PLAN.md §3.1):
   S3  plain VB-DEMAND pairs
   S4  + clean->clean examples and high-SNR (15-25 dB) re-mixes   (fixes F3)
   S5  + DNS-5 noise replacing the DEMAND noise for part of the batch (fixes F4)
+  S6  + random band-edge filtering of the pair (fixes the resampler sensitivity
+        found on 25 Dec 2026, results/report/resampler_sensitivity.md)
 
 The noise of a VB pair is recovered exactly as (noisy - clean), so re-mixing
 at a new SNR keeps the original recording conditions.
@@ -30,13 +32,49 @@ class AugConfig:
     p_dns: float = 0.0            # DNS-5 training noise at SNR ~ U(dns_snr)
     dns_snr: tuple = (-5.0, 20.0)
     gain_db: tuple = (0.0, 0.0)   # random level change applied to the pair
+    p_band: float = 0.0           # same random band-edge filter on clean and noisy
 
 
 VARIANTS = {
     "S3": AugConfig(),
     "S4": AugConfig(p_clean=0.10, p_high_snr=0.15),
     "S5": AugConfig(p_clean=0.10, p_high_snr=0.15, p_dns=0.40),
+    "S6": AugConfig(p_clean=0.10, p_high_snr=0.15, p_dns=0.40, p_band=0.50),
 }
+
+
+def band_edge(x: np.ndarray, rng: np.random.Generator, how: str | None = None) -> np.ndarray:
+    """Change what the 6-8 kHz band edge looks like, as a different 48->16 kHz
+    pipeline would. Applied identically to clean and noisy (every mode is a
+    linear filter), so the target stays consistent and the model learns not to
+    rely on that band's exact shape.
+
+    'lowpass':    zero-phase FIR, cutoff U(6.5, 7.9) kHz, 33-129 taps (sharper or
+                  earlier roll-off than the training data).
+    'reresample': 16->48->16 kHz with random Kaiser windows (beta 2-10).
+    'alias':      a cheap resampler folding 8-10 kHz content back below 8 kHz:
+                  the 6-8 kHz band is shifted up by U(1.5, 2.5) kHz at 48 kHz,
+                  added at U(-6, +3) dB and decimated with a weak Kaiser filter.
+                  Adds up to ~30 dB in 7.8-8 kHz, matching what scipy's
+                  polyphase resampler does to the original 48 kHz files.
+    """
+    from scipy.signal import firwin, oaconvolve, resample_poly
+    how = how or ("lowpass", "reresample", "alias")[int(rng.integers(3))]
+    if how == "lowpass":
+        taps = 2 * int(rng.integers(16, 65)) + 1
+        h = firwin(taps, rng.uniform(6500, 7900), fs=FS, window=("kaiser", rng.uniform(4, 10)))
+        return np.convolve(x, h, mode="same").astype(np.float32)
+    if how == "reresample":
+        up = resample_poly(x, 3, 1, window=("kaiser", rng.uniform(2, 10)))
+        return resample_poly(up, 1, 3, window=("kaiser", rng.uniform(2, 10)))[: len(x)].astype(np.float32)
+    x48 = resample_poly(x, 3, 1)
+    hb = oaconvolve(x48, firwin(255, [6000, 7900], pass_zero=False, fs=3 * FS), mode="same")
+    t = np.arange(len(x48)) / (3 * FS)
+    ext = hb * 2 * np.cos(2 * np.pi * rng.uniform(1500, 2500) * t)
+    ext = oaconvolve(ext, firwin(255, 8100, pass_zero=False, fs=3 * FS), mode="same")
+    g = 10 ** (rng.uniform(-6, 3) / 20)
+    y = resample_poly(x48 + g * ext, 1, 3, window=("kaiser", rng.uniform(2, 6)))
+    return y[: len(x)].astype(np.float32)
 
 
 def _read16(path) -> np.ndarray:
@@ -109,6 +147,10 @@ class VBPairs(Dataset):
                 y = _mix(c, y - c, self.rng.uniform(*A.high_snr))
             elif u < A.p_clean + A.p_high_snr + A.p_dns:
                 y = _mix(c, self._dns_noise(len(c)), self.rng.uniform(*A.dns_snr))
+            if A.p_band and self.rng.random() < A.p_band:
+                seed = int(self.rng.integers(2**31))  # same filter for both signals
+                c = band_edge(c, np.random.default_rng(seed))
+                y = band_edge(y, np.random.default_rng(seed))
             if A.gain_db != (0.0, 0.0):
                 g = 10 ** (self.rng.uniform(*A.gain_db) / 20)
                 c, y = c * g, y * g

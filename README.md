@@ -16,7 +16,10 @@ distortion), for real-time latency, and with a blind listening test.
 | 0 · Feasibility study, plan, repo skeleton | done ([results](docs/results/feasibility/)) |
 | 1 · Data + full-test-set baselines | done — [VB-DEMAND](results/report/vbd_test/table.md), [unseen noise](results/report/ood/table.md) |
 | 2–3 · PyTorch DTLN, ablations S3–S5 (+capped loss), ONNX streaming | done — best model S5cap |
-| 4–5 · Statistics, listening test, demo, report | — |
+| 4 · Statistics, error analysis, independent review | done — [error analysis](results/report/error_analysis.md), [review corrections](results/report/review_corrections.md) |
+| 4b · Real-time demos | done — `scripts/live_demo.py` (microphone), [browser demo](demo/browser/) |
+| 4c · Resampler sensitivity → S6 | found ([note](results/report/resampler_sensitivity.md)); S6 ready to train (`notebooks/04_s6.ipynb`) |
+| 5 · Listening test, seed variance, report, slides, video | in progress |
 
 ## Layout
 
