@@ -42,32 +42,44 @@ class DTLNStreamer:
     def delay(self) -> int:
         return self.BL - self.BS
 
-    def enhance(self, x: np.ndarray, frame_times: list | None = None) -> np.ndarray:
+    def reset(self):
+        """Clear LSTM states and buffers (start of a new stream)."""
+        self._in1, self._in2 = self._zeros(self.s1), self._zeros(self.s2)
+        self._ib = np.zeros(self.BL, np.float32)
+        self._ob = np.zeros(self.BL, np.float32)
+
+    def process_block(self, block: np.ndarray) -> np.ndarray:
+        """Real-time step: take block_shift (128) new samples, return 128 enhanced samples.
+        The output lags the input by `delay` (384 samples = 24 ms). Call reset() first."""
         BL, BS = self.BL, self.BS
-        in1, in2 = self._zeros(self.s1), self._zeros(self.s2)
+        ib, ob, in1, in2 = self._ib, self._ob, self._in1, self._in2
+        ib[:-BS] = ib[BS:]
+        ib[-BS:] = block
+        F = np.fft.rfft(ib)
+        mag = np.abs(F)
+        in1[self.n1[0]] = mag.reshape(1, 1, -1).astype(np.float32)
+        o1 = self.s1.run(None, in1)
+        in1[self.n1[1]] = o1[1]
+        est = np.fft.irfft(mag * o1[0].squeeze() * np.exp(1j * np.angle(F))).astype(np.float32)
+        in2[self.n2[0]] = est.reshape(1, 1, -1)
+        o2 = self.s2.run(None, in2)
+        in2[self.n2[1]] = o2[1]
+        ob[:-BS] = ob[BS:]
+        ob[-BS:] = 0
+        ob += o2[0].squeeze()
+        return ob[:BS].copy()
+
+    def enhance(self, x: np.ndarray, frame_times: list | None = None) -> np.ndarray:
+        """Offline use of the exact real-time path; output is re-aligned to the input."""
+        BL, BS = self.BL, self.BS
+        self.reset()
         # tail of 2*BL zeros so the last input samples are fully overlap-added
         xp = np.concatenate([np.zeros(BL - BS, np.float32), x.astype(np.float32),
                              np.zeros(2 * BL, np.float32)])
         out = np.zeros(len(xp), np.float32)
-        ib = np.zeros(BL, np.float32)
-        ob = np.zeros(BL, np.float32)
         for i in range((len(xp) - (BL - BS)) // BS):
             t0 = time.perf_counter()
-            ib[:-BS] = ib[BS:]
-            ib[-BS:] = xp[i * BS:(i + 1) * BS]
-            F = np.fft.rfft(ib)
-            mag = np.abs(F)
-            in1[self.n1[0]] = mag.reshape(1, 1, -1).astype(np.float32)
-            o1 = self.s1.run(None, in1)
-            in1[self.n1[1]] = o1[1]
-            blk = np.fft.irfft(mag * o1[0].squeeze() * np.exp(1j * np.angle(F))).astype(np.float32)
-            in2[self.n2[0]] = blk.reshape(1, 1, -1)
-            o2 = self.s2.run(None, in2)
-            in2[self.n2[1]] = o2[1]
-            ob[:-BS] = ob[BS:]
-            ob[-BS:] = 0
-            ob += o2[0].squeeze()
-            out[i * BS:(i + 1) * BS] = ob[:BS]
+            out[i * BS:(i + 1) * BS] = self.process_block(xp[i * BS:(i + 1) * BS])
             if frame_times is not None:
                 frame_times.append(time.perf_counter() - t0)
         start = 2 * (BL - BS)  # input pre-padding + algorithmic delay

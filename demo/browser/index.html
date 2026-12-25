@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real-Time Denoiser Demo</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab bench, calm and exact; the result speaks, captions stay short.
+   IDEA: an oscilloscope bench with two screens - the noisy input and the cleaned output.
+   PICTURE: two large spectrograms stacked, each with its own play key; noise visibly vanishes.
+   COLOUR and TYPE: stone ground, near-black screens, one red "live" accent; Archivo.
+   LAYOUT: modest title, source picker row, the two screens, a measured-speed readout. */
+:root{color-scheme:light dark;--bg:light-dark(#efede8,#161615);--panel:light-dark(#ffffff,#222220);--ink:light-dark(#151515,#ecebe7);--mute:light-dark(#5d5b56,#a3a19b);--line:light-dark(#d4d1ca,#3a3936);--acc:#e5322d;--screen:#0d0d0c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
+p{max-width:70ch;margin:0 0 12px}
+.mute{color:var(--mute)}
+.pick{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+button,.file{font:600 16px Archivo,sans-serif;border:1.5px solid var(--ink);background:var(--panel);color:var(--ink);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button.on{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,.file:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.scope{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+.scope header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-bottom:10px}
+.scope h2{font-size:18px;margin:0}
+.fig{position:relative;height:clamp(150px,24vw,230px);background:var(--screen);border-radius:10px;overflow:hidden}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.fig .play{position:absolute;inset:0;pointer-events:none}
+.cursor{position:absolute;top:0;bottom:0;width:2px;background:var(--acc);left:0;display:none}
+.axis{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
+.readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:6px}
+.cell{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.cell b{display:block;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.cell span{font-size:14px;color:var(--mute)}
+.status{min-height:24px;font-size:15px}
+.note{font-size:14px;color:var(--mute);margin-top:18px}
+@media(prefers-reduced-motion:no-preference){.cursor{transition:left .05s linear}}
+</style>
+</head>
+<body>
+<main class="band">
+  <h1>Real-time speech denoising, in your browser</h1>
+  <p class="mute">A 1-million-parameter DTLN model (S5cap) cleans the audio frame by frame, 8 ms at a time, exactly as it would on a live call. Nothing is uploaded: the network runs on this device.</p>
+
+  <div class="pick" id="pick">
+    <button data-src="examples/vb_a.wav">Example 1 · VoiceBank, ~1 dB</button>
+    <button data-src="examples/vb_b.wav">Example 2 · VoiceBank, ~1 dB</button>
+    <button data-src="examples/unseen.wav">Example 3 · unseen noise, 0 dB</button>
+    <label class="file">Your own file…<input type="file" id="upload" accept="audio/*"></label>
+  </div>
+  <div class="status" id="status">Loading the model…</div>
+
+  <section class="scope">
+    <header><h2>Noisy input</h2><button id="playIn" disabled>▶ Play</button></header>
+    <div class="fig"><canvas id="cIn"></canvas><div class="cursor" id="kIn"></div></div>
+    <div class="axis"><span>0 s</span><span>frequency 0–8 kHz (bottom to top)</span><span id="durIn"></span></div>
+  </section>
+  <section class="scope">
+    <header><h2>Denoised output</h2><button id="playOut" disabled>▶ Play</button></header>
+    <div class="fig"><canvas id="cOut"></canvas><div class="cursor" id="kOut"></div></div>
+    <div class="axis"><span>0 s</span><span>24 ms algorithmic delay removed for display</span><span id="durOut"></span></div>
+  </section>
+
+  <div class="readout">
+    <div class="cell"><b id="rMs">–</b><span>mean time per 8 ms frame</span></div>
+    <div class="cell"><b id="rRtf">–</b><span>faster than real time</span></div>
+    <div class="cell"><b id="rLen">–</b><span>audio processed</span></div>
+  </div>
+  <p class="note">Model: our PyTorch re-implementation of DTLN (Westhausen &amp; Meyer, 2020), trained on VoiceBank-DEMAND plus DNS-5 noise with a capped SNR loss, exported to ONNX and run with ONNX Runtime Web (WebAssembly). Examples 1–2 are from the VoiceBank-DEMAND test set (CC BY 4.0); example 3 mixes a test sentence with a noise the model never saw. Uploaded audio is converted to 16 kHz mono and processed locally. Part of the İTÜ MYZ307E final project.</p>
+</main>
+<script src="ort/ort.wasm.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const FS = 16000, BL = 512, BS = 128, NB = BL / 2 + 1;
+let s1 = null, s2 = null, busy = false, inBuf = null, outBuf = null;
+const players = {};
+
+// ---------- radix-2 complex FFT (in place), N = 512
+const N = BL, LOG = 9;
+const cosT = new Float64Array(N / 2), sinT = new Float64Array(N / 2), rev = new Uint32Array(N);
+for (let i = 0; i < N / 2; i++) { cosT[i] = Math.cos(2 * Math.PI * i / N); sinT[i] = Math.sin(2 * Math.PI * i / N); }
+for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < LOG; b++) r |= ((i >> b) & 1) << (LOG - 1 - b); rev[i] = r; }
+function fft(re, im, inverse) {
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let size = 2; size <= N; size <<= 1) {
+    const half = size >> 1, step = N / size;
+    for (let i = 0; i < N; i += size) for (let k = 0; k < half; k++) {
+      const c = cosT[k * step], s = inverse ? sinT[k * step] : -sinT[k * step];
+      const a = i + k, b = a + half;
+      const tr = re[b] * c - im[b] * s, ti = re[b] * s + im[b] * c;
+      re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+    }
+  }
+}
+
+// ---------- the exact streaming step of DTLNStreamer.process_block
+async function denoise(x, onProgress) {
+  const st1 = new Float32Array(2 * 128 * 2), st2 = new Float32Array(2 * 128 * 2);
+  let state1 = st1, state2 = st2;
+  const ib = new Float32Array(BL), ob = new Float32Array(BL);
+  const L = (BL - BS) + x.length; const pad = new Float32Array(L + (BS - L % BS) % BS + BL); pad.set(x, BL - BS);
+  const out = new Float32Array(pad.length);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  const mag = new Float32Array(NB), frame = new Float32Array(BL);
+  const n1 = s1.inputNames, o1n = s1.outputNames, n2 = s2.inputNames, o2n = s2.outputNames;
+  let t = 0;
+  for (let i = 0; i < pad.length; i += BS) {
+    const t0 = performance.now();
+    ib.copyWithin(0, BS); ib.set(pad.subarray(i, i + BS), BL - BS);
+    for (let k = 0; k < N; k++) { re[k] = ib[k]; im[k] = 0; }
+    fft(re, im, false);
+    for (let k = 0; k < NB; k++) mag[k] = Math.hypot(re[k], im[k]);
+    const r1 = await s1.run({ [n1[0]]: new ort.Tensor('float32', mag, [1, 1, NB]),
+                              [n1[1]]: new ort.Tensor('float32', state1, [1, 2, 128, 2]) });
+    const mask = r1[o1n[0]].data; state1 = r1[o1n[1]].data;
+    // mag * mask * exp(j*phase) == mask * X ; rebuild the full conjugate-symmetric spectrum
+    for (let k = 0; k < NB; k++) { re[k] *= mask[k]; im[k] *= mask[k]; }
+    for (let k = 1; k < NB - 1; k++) { re[N - k] = re[k]; im[N - k] = -im[k]; }
+    fft(re, im, true);
+    for (let k = 0; k < N; k++) frame[k] = re[k] / N;
+    const r2 = await s2.run({ [n2[0]]: new ort.Tensor('float32', frame, [1, 1, BL]),
+                              [n2[1]]: new ort.Tensor('float32', state2, [1, 2, 128, 2]) });
+    const y = r2[o2n[0]].data; state2 = r2[o2n[1]].data;
+    ob.copyWithin(0, BS); ob.fill(0, BL - BS);
+    for (let k = 0; k < BL; k++) ob[k] += y[k];
+    out.set(ob.subarray(0, BS), i);
+    t += performance.now() - t0;
+    if ((i / BS) % 200 === 0) { onProgress(i / pad.length); await new Promise(r => setTimeout(r)); }
+  }
+  const frames = pad.length / BS;
+  return { y: out.subarray(2 * (BL - BS), 2 * (BL - BS) + x.length), msPerFrame: t / frames };
+}
+
+// ---------- audio helpers
+async function toMono16k(arrayBuf) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const dec = await ctx.decodeAudioData(arrayBuf.slice(0));
+  ctx.close && ctx.close();
+  const len = Math.ceil(dec.duration * FS);
+  const off = new OfflineAudioContext(1, len, FS);
+  const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
+  const r = await off.startRendering();
+  return r.getChannelData(0).slice();
+}
+function wavUrl(x) {
+  const b = new ArrayBuffer(44 + x.length * 2), v = new DataView(b);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + x.length * 2, true); w(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, FS, true); v.setUint32(28, FS * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, x.length * 2, true);
+  for (let i = 0; i < x.length; i++) v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+
+// ---------- spectrogram (Hann, 512/128) on a canvas
+function spectro(canvas, x) {
+  const W = canvas.clientWidth, H = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  const g = canvas.getContext('2d'), cols = Math.max(1, Math.floor((x.length - BL) / BS) + 1);
+  const img = g.createImageData(cols, NB), re = new Float64Array(N), im = new Float64Array(N);
+  for (let c = 0; c < cols; c++) {
+    for (let k = 0; k < N; k++) { const h = 0.5 - 0.5 * Math.cos(2 * Math.PI * k / N); re[k] = (x[c * BS + k] || 0) * h; im[k] = 0; }
+    fft(re, im, false);
+    for (let k = 0; k < NB; k++) {
+      const db = 10 * Math.log10(re[k] * re[k] + im[k] * im[k] + 1e-10);
+      const u = Math.max(0, Math.min(1, (db + 70) / 80));
+      const p = ((NB - 1 - k) * cols + c) * 4;
+      img.data[p] = 255 * Math.min(1, u * 1.6); img.data[p + 1] = 255 * Math.max(0, u * 1.4 - 0.45);
+      img.data[p + 2] = 255 * Math.max(0, Math.min(1, 0.35 + u * 0.4 - Math.max(0, u - 0.6))); img.data[p + 3] = 255;
+    }
+  }
+  const tmp = document.createElement('canvas'); tmp.width = cols; tmp.height = NB;
+  tmp.getContext('2d').putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true; g.drawImage(tmp, 0, 0, canvas.width, canvas.height);
+}
+
+function setPlayer(key, x, btn, cursor) {
+  if (players[key]) { players[key].pause(); URL.revokeObjectURL(players[key].src); }
+  const a = new Audio(wavUrl(x)); players[key] = a; btn.disabled = false; btn.textContent = '▶ Play';
+  btn.onclick = async () => {
+    Object.entries(players).forEach(([k, p]) => { if (k !== key) { p.pause(); } });
+    if (a.paused) { a.currentTime = a.ended ? 0 : a.currentTime; try { await a.play(); } catch (e) { return; } btn.textContent = '■ Stop'; }
+    else { a.pause(); a.currentTime = 0; }
+  };
+  a.onpause = a.onended = () => { btn.textContent = '▶ Play'; cursor.style.display = 'none'; };
+  a.ontimeupdate = () => { cursor.style.display = 'block'; cursor.style.left = (100 * a.currentTime / a.duration) + '%'; };
+}
+
+async function run(arrayBuf, label) {
+  if (busy || !s1) return;
+  busy = true; document.querySelectorAll('#pick button').forEach(b => b.disabled = true);
+  try {
+    $('status').textContent = `Decoding ${label}…`;
+    inBuf = await toMono16k(arrayBuf);
+    if (inBuf.length > FS * 30) { inBuf = inBuf.slice(0, FS * 30); }
+    spectro($('cIn'), inBuf); $('durIn').textContent = (inBuf.length / FS).toFixed(1) + ' s';
+    setPlayer('in', inBuf, $('playIn'), $('kIn'));
+    const r = await denoise(inBuf, f => { $('status').textContent = `Denoising ${label}… ${Math.round(100 * f)}%`; });
+    outBuf = r.y; window.__demoResult = { input: inBuf, output: outBuf, msPerFrame: r.msPerFrame };
+    spectro($('cOut'), outBuf); $('durOut').textContent = (outBuf.length / FS).toFixed(1) + ' s';
+    setPlayer('out', outBuf, $('playOut'), $('kOut'));
+    $('rMs').textContent = r.msPerFrame.toFixed(2) + ' ms';
+    $('rRtf').textContent = (8 / r.msPerFrame).toFixed(0) + '×';
+    $('rLen').textContent = (inBuf.length / FS).toFixed(1) + ' s';
+    $('status').textContent = `Done: ${label}. Play both and compare.`;
+  } catch (e) {
+    $('status').textContent = 'Could not process this audio (' + (e && e.message ? e.message : 'unknown error') + ').';
+  } finally {
+    busy = false; document.querySelectorAll('#pick button').forEach(b => b.disabled = false);
+  }
+}
+
+document.querySelectorAll('#pick button').forEach(b => b.onclick = async () => {
+  document.querySelectorAll('#pick button').forEach(x => x.classList.toggle('on', x === b));
+  const r = await fetch(b.dataset.src); run(await r.arrayBuffer(), b.textContent.trim());
+});
+$('upload').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  document.querySelectorAll('#pick button').forEach(x => x.classList.remove('on'));
+  run(await f.arrayBuffer(), f.name);
+};
+
+(async () => {
+  try {
+    ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
+    ort.env.wasm.numThreads = 1;
+    const opt = { executionProviders: ['wasm'] };
+    [s1, s2] = await Promise.all([ort.InferenceSession.create('model/model_1.onnx', opt),
+                                  ort.InferenceSession.create('model/model_2.onnx', opt)]);
+    $('status').textContent = 'Model ready. Pick an example or upload a recording.';
+  } catch (e) {
+    $('status').textContent = 'The model could not load in this browser (' + (e && e.message ? e.message : e) + ').';
+  }
+})();
+}
+</script>
+</body>
+</html>
