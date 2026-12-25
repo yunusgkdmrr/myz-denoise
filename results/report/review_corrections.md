@@ -33,9 +33,18 @@ file is correct.
 | 6d | `pesq_wb` silently returns NaN. Duplicate system labels are dropped silently. | minor | Duplicates now warn. No NaNs in current results. |
 | 6e | Both validation speakers are male. VB test has only 2 speakers. | minor | Stated as a limitation. |
 
+## Recording-disjoint check (done 25 Dec 2026)
+
+336 of the 1187 unseen-noise pairs use a noise recording with no segment in training
+([tables](ood_disjoint/table.md), [vs pretrained](ood_disjoint_vs_pretrained/table.md)).
+On this subset S5cap vs the pretrained DTLN: PESQ +0.154 mean / +0.112 median, better on
+67% of files (p < 0.001); SI-SDR +0.57 dB mean / +0.39 dB median, 60% (p < 0.001);
+STOI +0.002 (p = 0.08) and ESTOI +0.001 (p = 0.24), i.e. no difference in intelligibility.
+The PESQ and SI-SDR advantage is as large as on the full set (full set: +0.124 PESQ), so the
+leak did not create it. S5 without the capped loss is level with the pretrained model on
+PESQ (+0.003 median, p = 0.13) and slightly lower on ESTOI.
+
 ## Open
 
-- **Disjoint-noise table.** Run `prepare_data.py ood-disjoint` in Colab and regenerate
-  the unseen-noise tables with `--only-files`.
 - **Seed variance (optional, about 2.5 h of L4).** Retrain S5 and S5cap with 2 more
   seeds each to show that the capped-loss gain exceeds run-to-run variation.
