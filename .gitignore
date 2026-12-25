@@ -17,3 +17,6 @@ __pycache__/
 .DS_Store
 .venv/
 
+
+# trained models are small (~4 MB each) and needed by the demos
+!models/**/*.onnx
