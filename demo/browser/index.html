@@ -76,6 +76,8 @@ button:focus-visible,.file:focus-within{outline:3px solid var(--acc);outline-off
   <p class="note">Model: our PyTorch re-implementation of DTLN (Westhausen &amp; Meyer, 2020), trained on VoiceBank-DEMAND plus DNS-5 noise with a capped SNR loss, exported to ONNX and run with ONNX Runtime Web (WebAssembly). Examples 1–2 are from the VoiceBank-DEMAND test set (CC BY 4.0); example 3 mixes a test sentence with a noise the model never saw. Uploaded audio is converted to 16 kHz mono and processed locally. Part of the İTÜ MYZ307E final project.</p>
 </main>
 <script src="ort/ort.wasm.min.js"></script>
+<script src="model/model_1.js"></script>
+<script src="model/model_2.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -234,8 +236,9 @@ $('upload').onchange = async e => {
     ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
     ort.env.wasm.numThreads = 1;
     const opt = { executionProviders: ['wasm'] };
-    [s1, s2] = await Promise.all([ort.InferenceSession.create('model/model_1.onnx', opt),
-                                  ort.InferenceSession.create('model/model_2.onnx', opt)]);
+    const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    [s1, s2] = await Promise.all([ort.InferenceSession.create(bytes(globalThis.__dtlnModel1), opt),
+                                  ort.InferenceSession.create(bytes(globalThis.__dtlnModel2), opt)]);
     $('status').textContent = 'Model ready. Pick an example or upload a recording.';
   } catch (e) {
     $('status').textContent = 'The model could not load in this browser (' + (e && e.message ? e.message : e) + ').';
