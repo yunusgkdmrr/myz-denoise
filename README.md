@@ -19,7 +19,8 @@ distortion), for real-time latency, and with a blind listening test.
 | 4 · Statistics, error analysis, independent review | done — [error analysis](results/report/error_analysis.md), [review corrections](results/report/review_corrections.md) |
 | 4b · Real-time demos | done — `scripts/live_demo.py` (microphone), [browser demo](demo/browser/) |
 | 4c · Resampler sensitivity → S6 | found ([note](results/report/resampler_sensitivity.md)); S6 ready to train (`notebooks/04_s6.ipynb`) |
-| 5 · Listening test, seed variance, report, slides, video | in progress |
+| 5a · Seed variance (3 seeds each of S5, S5cap) | done — [seeds](results/report/seeds.md): every S5cap seed beats the pretrained DTLN on both test sets |
+| 5b · Listening test, report, slides, video | in progress |
 
 ## Layout
 
