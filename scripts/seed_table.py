@@ -83,6 +83,20 @@ def main():
                          f"{'yes' if min(ac) > max(a5) else 'no'}.")
         else:
             lines.append(f"- {title}: pending ({len(a5)}/3 S5 runs, {len(ac)}/3 S5cap runs).")
+    lines += ["", "## S5cap seeds against the pretrained DTLN", ""]
+    for s, title in SETS.items():
+        ac = [v["pesq"] for v in stats[(s, "S5cap")].values() if v]
+        p = ROOT / "results/baselines" / s / "rows.csv"
+        if not ac or not p.exists():
+            continue
+        d = pd.read_csv(p)
+        d = d[(d.cond == "noisy") & (d.sys == "dtln_pretrained")]
+        if s == "ood":
+            d = d[~d.file.isin(drop)]
+        ref = float(d.pesq.mean())
+        lines.append(f"- {title}: pretrained {ref:.3f}; S5cap {np.mean(ac):.3f} (lowest seed "
+                     f"{min(ac):.3f}), gap {np.mean(ac) - ref:+.3f}; every S5cap seed above it: "
+                     f"{'yes' if min(ac) > ref else 'no'}.")
     lines.append("")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text("\n".join(lines))
