@@ -131,7 +131,9 @@ def main():
             print(f"{sid}: {len(ids)} versions", flush=True)
 
     order = rng.permutation(len(scenes))
-    manifest = {"version": clip_id("manifest", len(scenes)), "scenes": [scenes[i] for i in order]}
+    all_ids = sorted(c for sc in scenes for c in sc["clips"] + [sc["ref"]])
+    version = hashlib.sha1("|".join(all_ids).encode()).hexdigest()[:10]
+    manifest = {"version": version, "scenes": [scenes[i] for i in order]}
     (a.out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     with open(a.out / "key.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(key[0].keys()))
